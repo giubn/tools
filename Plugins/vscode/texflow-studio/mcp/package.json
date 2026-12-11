@@ -1,0 +1,19 @@
+{
+  "name": "texflow-mcp",
+  "version": "0.1.0",
+  "description": "MCP Server for TeXFlow Studio so any AI agent can compile, diff, checkpoint, and rollback LaTeX projects",
+  "main": "dist/index.js",
+  "bin": {
+    "texflow-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "texflow-core": "file:../core"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

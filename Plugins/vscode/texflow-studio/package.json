@@ -1,0 +1,12 @@
+{
+  "name": "texflow-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent-first LaTeX studio: isolated .texenv, Git checkpoints/rollback, latexdiff PDF, MCP server, and VS Code live preview extension",
+  "scripts": {
+    "build:core": "npm --prefix core run build",
+    "build:mcp": "npm --prefix mcp run build",
+    "build:ext": "npm --prefix vscode-extension run build",
+    "build": "npm run build:core && npm run build:mcp && npm run build:ext"
+  }
+}

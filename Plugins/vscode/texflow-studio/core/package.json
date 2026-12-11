@@ -1,0 +1,17 @@
+{
+  "name": "texflow-core",
+  "version": "0.1.0",
+  "description": "Core engine and CLI for TeXFlow Studio (.texenv, isolated LaTeX compile, latexdiff, Git checkpoints)",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "texflow": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

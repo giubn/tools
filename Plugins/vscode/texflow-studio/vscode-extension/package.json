@@ -1,0 +1,167 @@
+{
+  "name": "texflow-studio",
+  "displayName": "TeXFlow Studio",
+  "description": "Agent-first LaTeX viewer & revision studio: side-by-side live PDF & latexdiff preview, isolated .texenv, and 1-click Git checkpoint/rollback.",
+  "version": "0.1.7",
+  "publisher": "texflow-local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization"
+  ],
+  "activationEvents": [
+    "onLanguage:latex",
+    "workspaceContains:**/*.tex",
+    "workspaceContains:.texenv/texenv.json"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "texflow.openPreview",
+        "title": "TeXFlow: Open Side-by-Side PDF / Diff Preview",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "texflow.initEnv",
+        "title": "TeXFlow: Initialize .texenv Virtual Environment",
+        "icon": "$(package)"
+      },
+      {
+        "command": "texflow.compile",
+        "title": "TeXFlow: Compile Paper (.texenv)",
+        "icon": "$(play)"
+      },
+      {
+        "command": "texflow.generateDiff",
+        "title": "TeXFlow: Generate Visual latexdiff PDF",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "texflow.checkpoint",
+        "title": "TeXFlow: Save Checkpoint (Git Snapshot)",
+        "icon": "$(save)"
+      },
+      {
+        "command": "texflow.renameCheckpoint",
+        "title": "TeXFlow: Rename Checkpoint",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "texflow.rollback",
+        "title": "TeXFlow: Rollback to Checkpoint",
+        "icon": "$(history)"
+      },
+      {
+        "command": "texflow.exportDiff",
+        "title": "TeXFlow: Export Diff PDF for Review",
+        "icon": "$(export)"
+      },
+      {
+        "command": "texflow.refreshCheckpoints",
+        "title": "TeXFlow: Refresh",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "texflow.openPreview",
+          "when": "resourceExtname == .tex",
+          "group": "navigation"
+        },
+        {
+          "command": "texflow.compile",
+          "when": "resourceExtname == .tex",
+          "group": "navigation"
+        },
+        {
+          "command": "texflow.generateDiff",
+          "when": "resourceExtname == .tex",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "texflow.checkpoint",
+          "when": "view == texflowCheckpoints",
+          "group": "navigation"
+        },
+        {
+          "command": "texflow.refreshCheckpoints",
+          "when": "view == texflowCheckpoints",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "texflow.generateDiff",
+          "when": "view == texflowCheckpoints && viewItem == checkpoint",
+          "group": "inline@1"
+        },
+        {
+          "command": "texflow.renameCheckpoint",
+          "when": "view == texflowCheckpoints && viewItem == checkpoint",
+          "group": "inline@2"
+        },
+        {
+          "command": "texflow.rollback",
+          "when": "view == texflowCheckpoints && viewItem == checkpoint",
+          "group": "inline@3"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "texflow-sidebar",
+          "title": "TeXFlow Studio",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "texflow-sidebar": [
+        {
+          "id": "texflowStatus",
+          "name": "Environment & Actions"
+        },
+        {
+          "id": "texflowCheckpoints",
+          "name": "Checkpoints (Git History)"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "TeXFlow Studio",
+      "properties": {
+        "texflow.autoCompileOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically compile when a .tex file is saved in a .texenv project."
+        },
+        "texflow.autoSwitchToDiff": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically switch preview to Diff PDF when an agent or user generates a latexdiff."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/copy-assets.js && npx esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
+    "package": "npx --yes @vscode/vsce package --no-dependencies --allow-missing-repository"
+  },
+  "dependencies": {
+    "pdfjs-dist": "3.11.174",
+    "texflow-core": "file:../core"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}
