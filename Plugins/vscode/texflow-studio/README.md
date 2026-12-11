@@ -1,63 +1,71 @@
 # TeXFlow Studio
 
-Agent-first LaTeX revision studio:
-- **Isolated `.texenv/` virtual environment** per paper (isolated `TEXINPUTS`/`BIBINPUTS`/`BSTINPUTS` in `.texenv/texmf/`, build artifacts in `.texenv/build/`, manifest in `.texenv/texenv.json`).
-- **Visual `latexdiff` PDF** (red strikethrough deletions + blue underlined additions) against any Git checkpoint, ready to export for advisors/reviewers.
-- **Non-destructive Git checkpoints & 1-click rollback** (auto-backs up uncommitted edits before restoring).
-- **Universal Agent Interface (CLI + MCP Server)**: Antigravity, Claude Code, Codex, Cursor, or any script can edit `.tex`, compile, generate diffs, checkpoint, and rollback — while **VS Code automatically live-refreshes** the side-by-side PDF/Diff viewer via `.texenv/state.json`.
+**Agent-First LaTeX 论文修改工作台**：AI（或你自己）改源码，VS Code 专注“左代码 + 右实时 PDF / 红删蓝增 Diff 预览 + 一键回滚”。
 
 ---
 
-## 1. CLI Usage (for any terminal-capable Agent)
+## 一、最懒安装方式：直接让 AI 帮你装好并调用（推荐）
+
+无需手动配 MCP、无需手动装 `.vsix`。在新电脑上打开任意带终端能力的 AI（Antigravity / Claude Code / Cursor / Codex 等），直接把下面这句话发给它即可：
+
+> **“帮我拉取 `https://github.com/giubn/tools`，运行里面的 `Plugins/vscode/texflow-studio/setup.js` 自动把 TeXFlow Studio 插件装进 VS Code 并编好命令行工具；之后按 `SKILL.md` 的用法，帮我初始化当前论文目录并开始修改。”**
+
+AI 会自动完成：
+1. 编译核心 CLI 引擎；
+2. 自动把 `texflow-studio-0.1.7.vsix` 装进你的 VS Code；
+3. 之后你每次给它提改论文需求，它改完 `.tex` 就会直接调 CLI 编译、生成红删蓝增 Diff 并存一个 🟣 `[AI]` 快照，**你的 VS Code 右侧会自动无闪烁同步刷新**。
+
+---
+
+## 二、手动安装（纯自己用 / 离线安装）
+
+**环境前提**：VS Code、Git、TeX Live 或 MiKTeX（含 `pdflatex`/`xelatex` 与 `latexdiff`）、Node.js。
 
 ```powershell
-# Initialize .texenv + Git baseline
-node d:\NET_ML_WORK\Triage_review\texflow-studio\core\dist\cli.js init --dir <paperDir> --main main.tex --engine pdflatex
-
-# Compile inside isolated .texenv (triggers VS Code live refresh)
-node d:\NET_ML_WORK\Triage_review\texflow-studio\core\dist\cli.js compile --dir <paperDir>
-
-# Save a Git checkpoint
-node d:\NET_ML_WORK\Triage_review\texflow-studio\core\dist\cli.js checkpoint "before Reviewer 1 edits" --dir <paperDir>
-
-# Generate red/blue visual latexdiff PDF (switches VS Code preview to Diff PDF)
-node d:\NET_ML_WORK\Triage_review\texflow-studio\core\dist\cli.js diff --dir <paperDir>
-
-# List checkpoints & rollback safely
-node d:\NET_ML_WORK\Triage_review\texflow-studio\core\dist\cli.js history --dir <paperDir>
-node d:\NET_ML_WORK\Triage_review\texflow-studio\core\dist\cli.js rollback <shortHash> --dir <paperDir>
-
-# Add a project-only .sty/.cls/.bst/.bib into .texenv/texmf
-node d:\NET_ML_WORK\Triage_review\texflow-studio\core\dist\cli.js env-add ./myjournal.cls --dir <paperDir>
-
-# Export shareable Diff PDF
-node d:\NET_ML_WORK\Triage_review\texflow-studio\core\dist\cli.js export-diff --dir <paperDir>
+git clone https://github.com/giubn/tools.git
+cd tools/Plugins/vscode/texflow-studio
+node setup.js
 ```
+
+装完后在 VS Code 中按 `Ctrl+Shift+P` 执行 **`Developer: Reload Window`** 即可生效。
 
 ---
 
-## 2. MCP Server Configuration (for Antigravity / Claude Code / Cursor / Codex)
+## 三、日常使用方式
 
-Add to your MCP client config:
+### 1. 纯人工自己改论文
+1. 在 VS Code 打开论文文件夹 → 左侧活动栏点 **TeXFlow Studio** → 点 **Initialize `.texenv`**（自动创建 `.texenv/` 隔离环境与 🔵 `[基线]`；中文论文把 `.texenv/texenv.json` 里的 `engine` 改为 `xelatex`）。
+2. 左边打开 `main.tex`，点右上角 **Preview** 图标打开右侧实时预览（支持 **`Ctrl + 鼠标滚轮`** 缩放）。
+3. 改完按 `Ctrl+S` 自动增量编译（所有 `.aux/.log/.bbl` 全隔离在 `.texenv/build/` 中，不污染源码目录）。
+4. 点 **`Diff PDF (红删蓝增)`** 实时对比改动；满意后点 **`💾 Checkpoint`** 存 🟢 `[人工]` 快照（直接回车按时间命名，随时点 **`✎ 重命名`**）；想退回随时选历史版本点 **`↶ Rollback`**；要发给导师/审稿人点 **`↗ Export Diff`** 选文件夹导出即可。
+
+### 2. AI + 人协作改论文
+1. 改前点一下 **`💾 Checkpoint`** 留一个 🟢 `[人工]` 安全点；
+2. 直接在 AI 对话框提要求（如“按审稿人 1 意见改 Method 部分，编译并出 Diff”）；
+3. AI 改完调用 CLI → **VS Code 右侧自动切到最新红删蓝增 Diff PDF 并保持阅读位置**；
+4. 核对满意就继续或导出，不满意点 **`↶ Rollback`** 一键退回。
+
+---
+
+## 四、核心特性
+- **项目级 `.texenv/` 虚拟环境**：类似 Python `.venv`，隔离项目专属 `.cls`/`.sty`/`.bst`（`.texenv/texmf/`）与编译缓存（`.texenv/build/`）。
+- **极速增量编译**：直接调用 `pdflatex`/`xelatex`/`lualatex` 单遍编译，仅在 `.bib` 或交叉引用变化时按需补跑 `bibtex` 与二次编译。
+- **可视化 `latexdiff` PDF**：自动生成红删蓝增对比 PDF，切换版本即时刷新，支持弹窗自选路径导出。
+- **极简 3 类版本管理**：只展示 🔵 `[基线]`、🟢 `[人工]`、🟣 `[AI]`，回滚前后台自动保护未保存改动，绝不丢稿；支持随时重命名。
+
+---
+
+## 五、备选：MCP Server 接入（可选）
+
+如果希望通过 MCP 协议而非 CLI 调用，可在 MCP 客户端配置中加入（`setup.js` 已默认编好 `mcp/dist/index.js`）：
 
 ```json
 {
   "mcpServers": {
     "texflow": {
       "command": "node",
-      "args": ["d:/NET_ML_WORK/Triage_review/texflow-studio/mcp/dist/index.js"]
+      "args": ["<你的路径>/tools/Plugins/vscode/texflow-studio/mcp/dist/index.js"]
     }
   }
 }
 ```
-
-Exposed MCP tools:
-`texflow_init`, `texflow_compile`, `texflow_diff`, `texflow_checkpoint`, `texflow_rollback`, `texflow_history`, `texflow_status`, `texflow_env_add`, `texflow_export_diff`.
-
----
-
-## 3. VS Code Extension
-
-1. Open your LaTeX paper folder in VS Code.
-2. Open `main.tex` on the left, then click the **TeXFlow Preview** button in the editor title bar (or Activity Bar → **TeXFlow Studio** → **Open Side-by-Side Preview**).
-3. Ask any AI agent to edit your paper and call `compile` / `diff`: VS Code automatically refreshes the right-hand PDF/Diff view while preserving your scroll position.
