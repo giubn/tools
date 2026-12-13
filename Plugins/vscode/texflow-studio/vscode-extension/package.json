@@ -2,7 +2,7 @@
   "name": "texflow-studio",
   "displayName": "TeXFlow Studio",
   "description": "Agent-first LaTeX viewer & revision studio: side-by-side live PDF & latexdiff preview, isolated .texenv, and 1-click Git checkpoint/rollback.",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "publisher": "texflow-local",
   "engines": {
     "vscode": "^1.85.0"

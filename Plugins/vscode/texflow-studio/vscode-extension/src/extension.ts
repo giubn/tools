@@ -1,3 +1,4 @@
+import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
@@ -13,7 +14,7 @@ import {
   rollbackToCheckpoint,
   saveCheckpoint,
 } from "texflow-core";
-import { TexFlowPreviewPanel } from "./previewPanel";
+import { SyncTexJumpPayload, TexFlowPreviewPanel } from "./previewPanel";
 import {
   CheckpointItem,
   CheckpointTreeProvider,
@@ -313,6 +314,137 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  const flashHighlight = vscode.window.createTextEditorDecorationType({
+    backgroundColor: new vscode.ThemeColor("editor.findMatchHighlightBackground"),
+    isWholeLine: true,
+  });
+  context.subscriptions.push(flashHighlight);
+
+  const collectTexFiles = (dir: string, out: string[] = []): string[] => {
+    try {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === ".git" || entry.name === ".texenv" || entry.name === "node_modules") continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) collectTexFiles(full, out);
+        else if (entry.isFile() && entry.name.endsWith(".tex") && !entry.name.startsWith("diff")) {
+          out.push(full);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return out;
+  };
+
+  const normalizeWords = (s: string): string[] =>
+    s
+      .replace(/(^|[^\\])%.*$/gm, "")
+      .replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, " ")
+      .replace(/[{}~$^_\\]/g, " ")
+      .toLowerCase()
+      .split(/[^a-z0-9\u4e00-\u9fff]+/)
+      .filter((w) => w.length >= 2);
+
+  const findTextInTexFiles = (dir: string, snippet: string): { file: string; line: number } | null => {
+    const queryWords = normalizeWords(snippet);
+    if (queryWords.length === 0) return null;
+    const files = collectTexFiles(dir);
+    let best: { file: string; line: number; score: number } | null = null;
+
+    for (const file of files) {
+      let lines: string[];
+      try {
+        lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+      } catch {
+        continue;
+      }
+      for (let i = 0; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (!trimmed || trimmed.startsWith("%")) continue;
+        // Match against a 2-line window so wrapped sentences still score high
+        const windowText = lines[i] + " " + (lines[i + 1] || "");
+        const lineWords = normalizeWords(windowText);
+        if (lineWords.length === 0) continue;
+        const lineSet = new Set(lineWords);
+        let hits = 0;
+        for (const qw of queryWords) {
+          if (lineSet.has(qw)) hits++;
+        }
+        if (hits === 0) continue;
+        // Bonus for consecutive bigram matches
+        const lineJoined = " " + lineWords.join(" ") + " ";
+        let seqBonus = 0;
+        for (let k = 0; k < queryWords.length - 1; k++) {
+          if (lineJoined.includes(` ${queryWords[k]} ${queryWords[k + 1]} `)) {
+            seqBonus += 2;
+          }
+        }
+        const score = hits + seqBonus;
+        if (!best || score > best.score) {
+          best = { file, line: i + 1, score };
+        }
+      }
+    }
+    return best && best.score >= 2 ? { file: best.file, line: best.line } : null;
+  };
+
+  const runSyncTexJump = async (payload: SyncTexJumpPayload) => {
+    const dir = getActiveProjectDir();
+    if (!dir) return;
+    const config = readConfig(dir);
+    const state = readState(dir);
+    let target: { file: string; line: number } | null = null;
+
+    // 1. Exact SyncTeX inverse search in Latest PDF mode
+    if (payload.mode === "latest") {
+      const pdfRel =
+        state?.lastBuild?.pdfPath ||
+        `.texenv/build/${path.basename(config?.mainFile || "main.tex", ".tex")}.pdf`;
+      const pdfAbs = path.join(dir, pdfRel);
+      if (fs.existsSync(pdfAbs)) {
+        const res = spawnSync(
+          "synctex",
+          ["edit", "-o", `${payload.page}:${payload.xPt.toFixed(2)}:${payload.yPt.toFixed(2)}:${pdfAbs}`],
+          { cwd: dir, encoding: "utf8", windowsHide: true }
+        );
+        if (res.status === 0 && res.stdout) {
+          const inputMatch = res.stdout.match(/^Input:(.+)$/m);
+          const lineMatch = res.stdout.match(/^Line:(\d+)$/m);
+          if (inputMatch && lineMatch) {
+            const candidate = path.resolve(dir, inputMatch[1].trim());
+            const lineNum = Math.max(1, parseInt(lineMatch[1], 10));
+            if (fs.existsSync(candidate) && !candidate.includes(`${path.sep}.texenv${path.sep}`)) {
+              target = { file: candidate, line: lineNum };
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Smart text-based fallback (works in Diff PDF mode and when SyncTeX misses)
+    if (!target && payload.clickedText) {
+      target = findTextInTexFiles(dir, payload.clickedText);
+    }
+
+    if (!target) {
+      vscode.window.setStatusBarMessage("TeXFlow: 未找到对应的 .tex 行位置", 2500);
+      return;
+    }
+
+    const doc = await vscode.workspace.openTextDocument(target.file);
+    const editor = await vscode.window.showTextDocument(doc, {
+      viewColumn: vscode.ViewColumn.One,
+      preserveFocus: false,
+    });
+    const lineIdx = Math.min(Math.max(0, target.line - 1), Math.max(0, doc.lineCount - 1));
+    const pos = new vscode.Position(lineIdx, 0);
+    const range = new vscode.Range(pos, pos);
+    editor.selection = new vscode.Selection(pos, pos);
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+    editor.setDecorations(flashHighlight, [range]);
+    setTimeout(() => editor.setDecorations(flashHighlight, []), 1200);
+  };
+
   const callbacks = {
     onCompile: runCompile,
     onDiff: runDiff,
@@ -321,6 +453,7 @@ export function activate(context: vscode.ExtensionContext): void {
     onRollback: runRollback,
     onExportDiff: runExportDiff,
     onInitEnv: runInitEnv,
+    onSyncTexJump: runSyncTexJump,
     getCheckpoints: () => {
       const dir = getActiveProjectDir();
       return dir ? listCheckpoints(dir, 30) : [];

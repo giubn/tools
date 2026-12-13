@@ -8,6 +8,14 @@ import {
   TexFlowState,
 } from "texflow-core";
 
+export interface SyncTexJumpPayload {
+  page: number;
+  xPt: number;
+  yPt: number;
+  mode: "latest" | "diff";
+  clickedText: string;
+}
+
 export interface PreviewCallbacks {
   onCompile: () => Promise<void>;
   onDiff: (baselineRef?: string) => Promise<void>;
@@ -16,6 +24,7 @@ export interface PreviewCallbacks {
   onRollback: (targetRef?: string) => Promise<void>;
   onExportDiff: () => Promise<void>;
   onInitEnv: () => Promise<void>;
+  onSyncTexJump: (payload: SyncTexJumpPayload) => Promise<void>;
   getCheckpoints: () => CheckpointInfo[];
 }
 
@@ -121,6 +130,15 @@ export class TexFlowPreviewPanel {
             break;
           case "initEnv":
             await this.callbacks.onInitEnv();
+            break;
+          case "syncTexJump":
+            await this.callbacks.onSyncTexJump({
+              page: Number(msg.page) || 1,
+              xPt: Number(msg.xPt) || 0,
+              yPt: Number(msg.yPt) || 0,
+              mode: msg.mode === "diff" ? "diff" : "latest",
+              clickedText: String(msg.clickedText || ""),
+            });
             break;
         }
       },
@@ -303,12 +321,39 @@ export class TexFlowPreviewPanel {
     flex: 1; overflow: auto; padding: 14px 16px;
     background: #2b2b2b;
   }
-  canvas.pdf-page {
-    display: block;
+  .page-wrapper {
+    position: relative;
     margin: 0 auto 14px auto;
     background: #ffffff;
     box-shadow: 0 2px 12px rgba(0,0,0,0.45);
+    overflow: hidden;
+  }
+  canvas.pdf-page {
+    display: block;
     max-width: none;
+  }
+  .textLayer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    line-height: 1;
+    text-size-adjust: none;
+    forced-color-adjust: none;
+    transform-origin: 0 0;
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+  }
+  .textLayer span, .textLayer br {
+    color: transparent;
+    position: absolute;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0% 0%;
+  }
+  .textLayer ::selection {
+    background: rgba(0, 120, 215, 0.35);
+    color: transparent;
   }
   .empty {
     margin: 80px auto 0 auto; text-align: center; max-width: 380px; line-height: 1.6;
@@ -459,17 +504,88 @@ export class TexFlowPreviewPanel {
           }
 
           const viewport = page.getViewport({ scale: effectiveScale });
+          const cssW = Math.floor(viewport.width);
+          const cssH = Math.floor(viewport.height);
+
+          const wrapper = document.createElement("div");
+          wrapper.className = "page-wrapper";
+          wrapper.style.width = cssW + "px";
+          wrapper.style.height = cssH + "px";
+
           const canvas = document.createElement("canvas");
           canvas.className = "pdf-page";
           canvas.width = Math.floor(viewport.width * dpr);
           canvas.height = Math.floor(viewport.height * dpr);
-          canvas.style.width = Math.floor(viewport.width) + "px";
-          canvas.style.height = Math.floor(viewport.height) + "px";
+          canvas.style.width = cssW + "px";
+          canvas.style.height = cssH + "px";
 
           const ctx = canvas.getContext("2d");
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           await page.render({ canvasContext: ctx, viewport }).promise;
-          frag.appendChild(canvas);
+
+          const textLayer = document.createElement("div");
+          textLayer.className = "textLayer";
+          textLayer.style.setProperty("--scale-factor", String(effectiveScale));
+          textLayer.style.width = cssW + "px";
+          textLayer.style.height = cssH + "px";
+
+          wrapper.appendChild(canvas);
+          wrapper.appendChild(textLayer);
+
+          // Render selectable/copyable transparent text layer
+          try {
+            const textContent = await page.getTextContent();
+            if (myToken !== renderToken) return;
+            await pdfjsLib.renderTextLayer({
+              textContentSource: textContent,
+              container: textLayer,
+              viewport,
+              textDivs: [],
+            }).promise;
+          } catch {
+            // Non-fatal: canvas still renders even if textLayer fails
+          }
+
+          // Double-click anywhere on page -> SyncTeX / smart jump to left .tex line
+          wrapper.addEventListener("dblclick", (ev) => {
+            const rect = wrapper.getBoundingClientRect();
+            const relX = Math.max(0, Math.min(rect.width, ev.clientX - rect.left));
+            const relY = Math.max(0, Math.min(rect.height, ev.clientY - rect.top));
+            const xPt = (relX / rect.width) * baseViewport.width;
+            const yPt = (relY / rect.height) * baseViewport.height;
+
+            // Collect clicked span + neighboring spans for reliable Diff-mode matching
+            let clickedText = "";
+            const spans = Array.from(textLayer.querySelectorAll("span"));
+            let idx = spans.indexOf(ev.target);
+            if (idx === -1) {
+              // Find closest span by bounding box
+              let bestDist = Infinity;
+              for (let i = 0; i < spans.length; i++) {
+                const r = spans[i].getBoundingClientRect();
+                const cx = (r.left + r.right) / 2;
+                const cy = (r.top + r.bottom) / 2;
+                const d = Math.hypot(cx - ev.clientX, cy - ev.clientY);
+                if (d < bestDist) { bestDist = d; idx = i; }
+              }
+            }
+            if (idx >= 0) {
+              const startIdx = Math.max(0, idx - 2);
+              const endIdx = Math.min(spans.length, idx + 4);
+              clickedText = spans.slice(startIdx, endIdx).map((s) => s.textContent || "").join(" ").trim();
+            }
+
+            vscode.postMessage({
+              type: "syncTexJump",
+              page: pageNum,
+              xPt,
+              yPt,
+              mode: currentMode,
+              clickedText,
+            });
+          });
+
+          frag.appendChild(wrapper);
         }
 
         if (myToken !== renderToken) return;
