@@ -14,6 +14,7 @@ export interface SyncTexJumpPayload {
   yPt: number;
   mode: "latest" | "diff";
   clickedText: string;
+  clickedWord: string;
 }
 
 export interface PreviewCallbacks {
@@ -138,6 +139,7 @@ export class TexFlowPreviewPanel {
               yPt: Number(msg.yPt) || 0,
               mode: msg.mode === "diff" ? "diff" : "latest",
               clickedText: String(msg.clickedText || ""),
+              clickedWord: String(msg.clickedWord || ""),
             });
             break;
         }
@@ -575,6 +577,7 @@ export class TexFlowPreviewPanel {
               clickedText = spans.slice(startIdx, endIdx).map((s) => s.textContent || "").join(" ").trim();
             }
 
+            const clickedWord = (window.getSelection && window.getSelection().toString() || "").trim();
             vscode.postMessage({
               type: "syncTexJump",
               page: pageNum,
@@ -582,6 +585,7 @@ export class TexFlowPreviewPanel {
               yPt,
               mode: currentMode,
               clickedText,
+              clickedWord,
             });
           });
 

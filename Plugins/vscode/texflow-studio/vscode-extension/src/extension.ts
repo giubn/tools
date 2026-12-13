@@ -437,11 +437,48 @@ export function activate(context: vscode.ExtensionContext): void {
       preserveFocus: false,
     });
     const lineIdx = Math.min(Math.max(0, target.line - 1), Math.max(0, doc.lineCount - 1));
-    const pos = new vscode.Position(lineIdx, 0);
-    const range = new vscode.Range(pos, pos);
-    editor.selection = new vscode.Selection(pos, pos);
-    editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
-    editor.setDecorations(flashHighlight, [range]);
+    const lineText = doc.lineAt(lineIdx).text;
+
+    // Locate the exact column of the double-clicked word on this line
+    let startCol = 0;
+    let endCol = 0;
+    const rawWord = (payload.clickedWord || "").trim().replace(/^[^a-zA-Z0-9\u4e00-\u9fff]+|[^a-zA-Z0-9\u4e00-\u9fff]+$/g, "");
+    if (rawWord.length >= 2) {
+      const lowerLine = lineText.toLowerCase();
+      const lowerWord = rawWord.toLowerCase();
+      const contextWords = new Set(normalizeWords(payload.clickedText));
+      let bestCol = -1;
+      let bestCtxScore = -1;
+      let searchFrom = 0;
+
+      while (searchFrom < lowerLine.length) {
+        const idx = lowerLine.indexOf(lowerWord, searchFrom);
+        if (idx === -1) break;
+        const neighborhood = lineText.slice(Math.max(0, idx - 60), Math.min(lineText.length, idx + rawWord.length + 60));
+        const neighWords = normalizeWords(neighborhood);
+        let ctxScore = 0;
+        for (const w of neighWords) {
+          if (contextWords.has(w)) ctxScore++;
+        }
+        if (ctxScore > bestCtxScore) {
+          bestCtxScore = ctxScore;
+          bestCol = idx;
+        }
+        searchFrom = idx + 1;
+      }
+
+      if (bestCol >= 0) {
+        startCol = bestCol;
+        endCol = bestCol + rawWord.length;
+      }
+    }
+
+    const startPos = new vscode.Position(lineIdx, startCol);
+    const endPos = new vscode.Position(lineIdx, endCol);
+    const wordRange = new vscode.Range(startPos, endPos);
+    editor.selection = new vscode.Selection(startPos, endPos);
+    editor.revealRange(wordRange, vscode.TextEditorRevealType.InCenter);
+    editor.setDecorations(flashHighlight, [wordRange]);
     setTimeout(() => editor.setDecorations(flashHighlight, []), 1200);
   };
 
